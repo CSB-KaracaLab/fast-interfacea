@@ -1,0 +1,40 @@
+fast-interfacea
+Copyright 2026 Karaca Lab, Izmir Biomedicine and Genome Center (IBG)
+
+This product includes software developed as part of interfacea:
+  interfacea, Copyright 2018 Joao Pedro Rodrigues
+  https://github.com/JoaoRodrigues/interfacea
+  Licensed under the Apache License, Version 2.0
+
+The immediate source is the copy of interfacea vendored in DynaPIN
+(https://github.com/CSB-KaracaLab/DynaPIN, under interfacea_src/), which had already
+diverged from upstream before this package was taken from it. Everything this package
+claims about producing identical results is measured against that copy, since that is
+the behaviour DynaPIN depends on -- not against upstream's current master.
+
+As required by section 4(b) of the Apache License, the modifications this
+distribution carries over that copy are stated here:
+
+  * interfacea/functional_groups.py
+      FunctionalGroup.match() memoises its subgraph-isomorphism search in a
+      module-level cache keyed on the group's and the residue's bond graphs. The
+      matching itself is unchanged, and was only moved into a helper that returns
+      positions rather than Atom objects. Adds clear_match_cache().
+
+  * interfacea/structure.py
+      Structure.get_neighbors() resolves atom indices through a cached index of the
+      topology instead of walking the topology on every call. Adds the private helper
+      Structure._index_maps(). The neighbour search itself is unchanged.
+
+  * packaging
+      setup.py now carries only the C extension; the metadata moved to
+      pyproject.toml, under the distribution name fast-interfacea. The import name is
+      still interfacea. The prebuilt kdtrees binaries are not shipped; the extension
+      is compiled at install time from interfacea/src/kdtrees.c.
+
+  * tests/
+      New: an equivalence suite against reference output from the unmodified copy,
+      plus unit tests for the two caches.
+
+No other file differs. Both code changes are performance only: the results, their
+order included, are those the unmodified copy produces -- see README.md and tests/.

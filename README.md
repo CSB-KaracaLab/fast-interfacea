@@ -1,0 +1,156 @@
+# fast-interfacea
+
+A faster [interfacea](https://github.com/JoaoRodrigues/interfacea) that returns the
+same answers.
+
+interfacea is the library [DynaPIN](https://github.com/CSB-KaracaLab/DynaPIN) uses to
+find the interactions at a protein–protein interface. On a single structure it is
+quick enough that nobody minds. On a trajectory it is called once per frame, and the
+cost shows: most of a run is spent rediscovering that the twenty standard amino acids
+still have the shapes they had in frame 1.
+
+This package fixes that and nothing else. The import name is still `interfacea`, so
+it is a drop-in replacement: nothing that uses interfacea needs to change a line.
+
+## How much faster
+
+Best of three runs of the three analyses DynaPIN calls — hydrogen bonds, hydrophobic
+contacts, ionic interactions — including building the `Structure`, which is what a
+trajectory pays per frame. Apple M5, Python 3.10, OpenMM 8.6.
+
+| structure | residues | baseline | this package | speed-up |
+|---|---:|---:|---:|---:|
+| 1YCR  |  98 | 0.329 s | 0.034 s |  9.7× |
+| 2NLA  | 171 | 0.547 s | 0.050 s | 10.9× |
+| 2A9K  | 377 | 1.386 s | 0.096 s | 14.4× |
+| 6M0J  | 791 | 3.660 s | 0.207 s | 17.7× |
+
+The gain grows with the structure, because the work that is saved grows with the
+number of residues while the cache that saves it does not: it holds one entry per
+distinct residue shape, a few hundred at most, however long the trajectory runs.
+
+The first frame pays more than the rest, since it is the one filling the cache. Even
+then it is faster than the baseline — 0.094 s to 0.267 s across the same four
+structures, 3.5× to 13.7× — because the second change below does not need warming up.
+Reproduce any of this with `python tests/benchmark.py` (add `--cold` for the
+first-frame figures).
+
+## What changed
+
+Two functions, both pure performance.
+
+**`FunctionalGroup.match()`** asks whether a residue contains a chemical group — a
+carboxylate, a guanidinium — by subgraph isomorphism, which is the most expensive
+thing the library does. The question is answered from the group's definition and the
+residue's atoms and intra-residue bonds, and from no coordinate at all, so the answer
+is a property of the two shapes. It is now memoised on exactly those two shapes. A
+protein is mostly twenty amino acids repeated, so nearly every question after the
+first few hundred is one already answered.
+
+**`Structure.get_neighbors()`** turns the atom indices the k-d tree returns back into
+`Atom`, `Residue` or `Chain` objects. It used to do that by walking the entire
+topology on every call, and a single analysis calls it thousands of times. The walk
+now happens once and the index is kept, rebuilt whenever the topology is replaced or
+changes size.
+
+Neither touches the searching or the geometry. The matching itself was moved into a
+helper and otherwise left alone; the neighbour search is untouched.
+
+## The results are the same
+
+This is the claim that matters, so it is checked rather than asserted.
+`tests/reference/` holds dumps of what the **unmodified** library produces on four
+structures — every interaction table under three sets of parameters, plus
+`get_neighbors` at all three levels over a deterministic spread of atoms, residues and
+chains at three radii. `tests/test_equivalence.py` reproduces each one with this
+package and compares them. Order is compared too, not just content.
+
+Beyond that, `tests/test_frames.py` runs a short synthetic trajectory and checks that
+analysing the frames in one process — one shared cache, coordinates moving underneath
+it — gives exactly what analysing each frame in its own process gives.
+`tests/test_cache_key.py` and `tests/test_neighbors.py` go after the two ways a cache
+can be wrong: a key too coarse to tell two questions apart, and an index that outlives
+what it indexes.
+
+### One honest caveat
+
+The `include_intra=True` ionic tables are **not** reproducible — not here, and not in
+the unmodified library either. `interactions.py` collects charged atoms by iterating a
+`set` of OpenMM `Atom` objects, which define no `__hash__`, so the iteration order
+follows memory addresses. When a residue pair has more than one qualifying atom pair,
+which one is reported, and which partner is written first, changes from run to run.
+Run the unmodified library twice over the same structure and the same rows move.
+
+The test suite keeps this apart from everything else instead of papering over it: the
+`intra` section is compared as a multiset of *unordered* interactions, so a lost
+contact, a spurious one or a wrong atom still fails — only the orientation the
+baseline itself is free to flip is allowed to differ. Every other section must match
+byte for byte. `tests/compare.py` spells this out.
+
+This predates the optimisation and is not fixed here, because fixing it would change
+results that published work depends on. DynaPIN is unaffected: it runs with
+`include_intra=False`.
+
+## Installing
+
+A C compiler is needed, for the k-d tree extension — the same requirement upstream
+interfacea has.
+
+```bash
+pip install git+https://github.com/CSB-KaracaLab/fast-interfacea.git
+```
+
+Or from a checkout:
+
+```bash
+git clone https://github.com/CSB-KaracaLab/fast-interfacea.git
+cd fast-interfacea
+pip install .
+```
+
+The dependencies are `networkx`, `numpy`, `openmm`, `pandas` and `pdbfixer`; the last
+two are easiest from conda-forge.
+
+## Using it
+
+Exactly as before — the import name has not changed:
+
+```python
+import interfacea as ia
+
+mol = ia.read("complex.pdb")
+analyzer = ia.InteractionAnalyzer(mol)
+analyzer.get_hbonds(strict=True)
+analyzer.get_hydrophobic()
+analyzer.get_ionic()
+print(analyzer.itable._table)
+```
+
+With DynaPIN, install this instead of the vendored `interfacea_src/` and change
+nothing else.
+
+One visible difference, and it is not a result: the `DEBUG` lines the group matching
+emits now appear on a cache miss only, so a trajectory logs its first frame and then
+falls quiet.
+
+`interfacea.functional_groups.clear_match_cache()` empties the cache. Tests need it;
+ordinary use does not.
+
+## Running the tests
+
+```bash
+pip install -e ".[test]"
+pytest tests -q
+```
+
+The four equivalence structures take about twenty seconds in total.
+
+## Licence and credit
+
+Apache 2.0, as upstream. interfacea is by João Pedro Rodrigues
+([JoaoRodrigues/interfacea](https://github.com/JoaoRodrigues/interfacea)); the copy
+this package was taken from is the one vendored in DynaPIN, which had already diverged
+from upstream. `NOTICE` lists every change, as the licence requires.
+
+Maintained by the [Karaca Lab](https://github.com/CSB-KaracaLab) at the Izmir
+Biomedicine and Genome Center.

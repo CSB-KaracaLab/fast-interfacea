@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fast-interfacea"
+version = "0.2.0"
+description = "A faster drop-in interfacea: memoised functional-group matching and cached topology indices, with identical results."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "Apache-2.0" }
+authors = [
+    { name = "Joao Rodrigues", email = "j.p.g.l.m.rodrigues@gmail.com" },
+]
+maintainers = [
+    { name = "Karaca Lab (CSB), Izmir Biomedicine and Genome Center" },
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+dependencies = [
+    "networkx",
+    "numpy",
+    "openmm",
+    "pandas",
+    "pdbfixer",
+]
+
+[project.urls]
+Homepage = "https://github.com/CSB-KaracaLab/fast-interfacea"
+Upstream = "https://github.com/JoaoRodrigues/interfacea"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+# The import name stays `interfacea`, so this package is a drop-in replacement:
+# code that does `import interfacea` keeps working unchanged.
+[tool.setuptools]
+packages = ["interfacea", "interfacea.private", "interfacea.src"]
+
+[tool.setuptools.package-data]
+"interfacea.src" = ["*.c"]
