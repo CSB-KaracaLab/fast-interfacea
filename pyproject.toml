@@ -29,6 +29,10 @@ dependencies = [
     "openmm",
     "pandas",
     "pdbfixer",
+    # structure.py imports scipy.spatial.cKDTree. Upstream's setup.py never listed
+    # it, so a clean install of upstream fails on first import; listing it here is
+    # the one dependency this package does not inherit.
+    "scipy",
 ]
 
 [project.urls]
@@ -45,3 +49,8 @@ packages = ["interfacea", "interfacea.private", "interfacea.src"]
 
 [tool.setuptools.package-data]
 "interfacea.src" = ["*.c"]
+
+[tool.pytest.ini_options]
+# Only tests/, so a virtualenv or a build directory sitting in the checkout is never
+# walked looking for tests.
+testpaths = ["tests"]

@@ -32,9 +32,16 @@ distribution carries over that copy are stated here:
       still interfacea. The prebuilt kdtrees binaries are not shipped; the extension
       is compiled at install time from interfacea/src/kdtrees.c.
 
+  * interfacea/network.py
+      New, and additive only: turns an interaction table, or one table per frame of
+      a trajectory, into a networkx graph and a self-contained interactive HTML
+      page. Nothing else imports it and no analysis calls it, so it cannot affect
+      what the library computes.
+
   * tests/
       New: an equivalence suite against reference output from the unmodified copy,
-      plus unit tests for the two caches.
+      plus unit tests for the two caches and for the network module.
 
-No other file differs. Both code changes are performance only: the results, their
-order included, are those the unmodified copy produces -- see README.md and tests/.
+No other file differs. The two changes to existing code are performance only: the
+results, their order included, are those the unmodified copy produces -- see
+README.md and tests/.

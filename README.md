@@ -91,6 +91,50 @@ This predates the optimisation and is not fixed here, because fixing it would ch
 results that published work depends on. DynaPIN is unaffected: it runs with
 `include_intra=False`.
 
+## Seeing the network
+
+An interaction table is already a network -- every row is an edge between two
+residues -- so `interfacea.network` draws it, and for a trajectory it also says how
+much of the run each contact survived.
+
+```python
+from interfacea.network import InteractionNetwork
+
+InteractionNetwork.from_table(analyzer.itable).to_html("network.html")
+```
+
+For a trajectory, hand it one table per frame, or read DynaPIN's own per-frame output
+and let it do the grouping:
+
+```python
+InteractionNetwork.from_tables(tables).to_html("network.html")
+InteractionNetwork.from_csv("int_pairwise_trajectory.csv").to_html("network.html")
+```
+
+Every edge then carries the fraction of frames it was present in, and the page gets a
+slider that hides the fleeting ones. In a notebook or in Colab the object draws
+itself -- just leave it as the last expression in a cell.
+
+The page is one self-contained file: no CDN, no JavaScript library, nothing fetched
+at all, so it opens on a cluster node with no network and it will still open in five
+years. Hovering a residue lists its partners and their persistence; clicking pins
+that; the interaction types can be switched off one at a time; dragging pans and
+Ctrl (or Cmd) with the scroll wheel zooms.
+
+Two chains are drawn as two columns ordered by residue number, which reads far better
+for an interface than a force layout and puts the sequence on the page; three or more
+fall back to a seeded spring layout, so the same network always draws the same way.
+Pass `layout="spring"` or `layout="bipartite"` to decide for yourself.
+
+Colour follows DynaPIN's figures: chains take its chain colours, and the interaction
+types take the hues those leave free. Every node is labelled and every edge keeps a
+dash pattern of its own, so neither chain nor interaction type is ever carried by
+colour alone.
+
+`to_graph()` hands back the `networkx.Graph` if you would rather do your own thing
+with it -- nodes carry chain, residue name and number; edges carry per-type frame
+counts and persistence.
+
 ## Installing
 
 A C compiler is needed, for the k-d tree extension — the same requirement upstream
