@@ -400,7 +400,9 @@ class Carboxyl(FunctionalGroup):
 
 
 class Guanidinium(FunctionalGroup):
-    """Guanidinium.
+    # Raw, so that the backslashes in the drawing below are backslashes. Python 3.12
+    # warns about '\ ' as an escape sequence, and a later Python will refuse it.
+    r"""Guanidinium.
 
           H   H
            \ /

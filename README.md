@@ -1,5 +1,7 @@
 # fast-interfacea
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CSB-KaracaLab/fast-interfacea/blob/main/notebooks/interaction_network.ipynb)
+
 A faster [interfacea](https://github.com/JoaoRodrigues/interfacea) that returns the
 same answers.
 
@@ -126,14 +128,27 @@ for an interface than a force layout and puts the sequence on the page; three or
 fall back to a seeded spring layout, so the same network always draws the same way.
 Pass `layout="spring"` or `layout="bipartite"` to decide for yourself.
 
-Colour follows DynaPIN's figures: chains take its chain colours, and the interaction
-types take the hues those leave free. Every node is labelled and every edge keeps a
-dash pattern of its own, so neither chain nor interaction type is ever carried by
-colour alone.
+Colour is chosen for a figure rather than for a dashboard. Nearly every edge in a
+drawing is hydrophobic, so that colour is most of the ink on the page and it takes the
+calm one, a deep teal; ionic contacts are rare and worth noticing, so they keep a warm
+red; hydrogen bonds take the violet. Chains are a blue and an amber. Each trio is
+validated against a white surface for colour-vision deficiency and contrast, and
+colour is never the only carrier: every node is labelled with its residue and every
+edge keeps a dash pattern of its own.
 
 `to_graph()` hands back the `networkx.Graph` if you would rather do your own thing
 with it -- nodes carry chain, residue name and number; edges carry per-type frame
 counts and persistence.
+
+### Without installing anything
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CSB-KaracaLab/fast-interfacea/blob/main/notebooks/interaction_network.ipynb)
+
+`notebooks/interaction_network.ipynb` runs the whole thing on free Colab: fetch a
+structure, prepare it, find the interactions, draw the network, and -- if you upload
+DynaPIN's `int_pairwise_trajectory.csv` -- do the same for a trajectory, with
+persistence on every edge. Nothing to install and nothing to sign into; the first
+cell takes two or three minutes because the k-d tree extension is compiled there.
 
 ## Installing
 

@@ -20,6 +20,10 @@ distribution carries over that copy are stated here:
       module-level cache keyed on the group's and the residue's bond graphs. The
       matching itself is unchanged, and was only moved into a helper that returns
       positions rather than Atom objects. Adds clear_match_cache().
+      One further change, in no way functional: the Guanidinium docstring is now a
+      raw string, so that the backslashes in the diagram it draws are not read as
+      escape sequences. Python 3.12 warns about one of them on import, and a later
+      Python will refuse it.
 
   * interfacea/structure.py
       Structure.get_neighbors() resolves atom indices through a cached index of the
@@ -41,6 +45,10 @@ distribution carries over that copy are stated here:
   * tests/
       New: an equivalence suite against reference output from the unmodified copy,
       plus unit tests for the two caches and for the network module.
+
+  * notebooks/
+      New: a Colab notebook that runs the analysis and draws the network. It calls
+      the library and changes nothing in it.
 
 No other file differs. The two changes to existing code are performance only: the
 results, their order included, are those the unmodified copy produces -- see

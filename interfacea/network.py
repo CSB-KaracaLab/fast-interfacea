@@ -71,6 +71,13 @@ _LABEL_PITCH = 18
 # node still lands inside the drawing instead of being cut off at its edge.
 _LABEL_ROOM = 70
 
+# The header, the controls and the footnote that sit around the drawing: measured,
+# not guessed. Only the notebook iframe needs it -- a page in a browser is as tall as
+# it needs to be. It is rounded up, because the drawing is inset from the page's edge
+# and so always a little shorter than the height asked for: erring this way leaves a
+# strip of white under the figure, erring the other way puts a scrollbar on it.
+_PAGE_CHROME = 260
+
 
 class InteractionNetworkError(Exception):
     pass
@@ -356,12 +363,36 @@ class InteractionNetwork(object):
         return document
 
     def _repr_html_(self):
-        """Draw inline in a notebook or in Colab."""
+        """Draw inline in a notebook or in Colab.
 
-        return self._render("auto", 900, 700, 0.0)
+        The page goes into an iframe rather than straight into the notebook's own
+        document, for two reasons. A notebook inserts HTML output by assigning
+        `innerHTML`, which never runs a `<script>`, so dropped in directly the page
+        would be a drawing that does nothing. And the page styles `body` and `*`,
+        which belong to the notebook once the two share a document. `srcdoc` gives
+        it the document it was written for, and keeps it to itself.
 
-    def _payload(self, layout, width, height):
-        margin = 60
+        The iframe is capped at the drawing's own width so the drawing is never
+        scaled up past the height reserved for it; a narrower output area shrinks it
+        and leaves a little slack underneath, which is the harmless way to be wrong.
+        """
+
+        width, height = 900, 700
+        _, _, height = self._resolve("auto", height)
+        return (
+            '<iframe srcdoc="%s" title="%s" sandbox="allow-scripts" '
+            'style="width: 100%%; max-width: %dpx; height: %dpx; border: 1px solid '
+            '#e3e6ea; border-radius: 8px;"></iframe>'
+        ) % (_escape(self._render("auto", width, height, 0.0)),
+             _escape(self.name), width, height + _PAGE_CHROME)
+
+    def _resolve(self, layout, height, margin=60):
+        """Pick the layout, and the canvas height the drawing actually needs.
+
+        Returns the chains, the layout chosen and the height, so that anything
+        sizing a box around the drawing agrees with the drawing itself.
+        """
+
         chains = sorted({data["chain"] for _, data in self.graph.nodes(data=True)})
         used = "bipartite" if (layout == "auto" and len(chains) == 2) else layout
         if used == "auto":
@@ -374,6 +405,12 @@ class InteractionNetwork(object):
             tallest = max([sum(1 for _, d in self.graph.nodes(data=True)
                                if d["chain"] == chain) for chain in chains] or [1])
             height = max(height, 2 * margin + (tallest - 1) * _LABEL_PITCH)
+
+        return chains, used, height
+
+    def _payload(self, layout, width, height):
+        margin = 60
+        chains, used, height = self._resolve(layout, height, margin)
 
         positions, _ = self._layout(used, width, height, margin)
         degrees = dict(self.graph.degree())
@@ -448,29 +485,32 @@ def _escape(text):
 # The page. One file, no CDN and no library: it has to open on a cluster node with no
 # network, and it has to still open in five years.
 #
-# The palette is DynaPIN's, so that a network drawn here sits beside DynaPIN's own
-# figures instead of clashing with them: DynaPIN colours its chains from the IBM
-# Design colour-blind-safe set (Plots.py, `chain_colors`), and this takes that same
-# set and splits it between the two things that need colour here.
+# The palette started as DynaPIN's own -- its IBM colour-blind-safe chain colours,
+# split between the chains and the interaction types -- and was then chosen again for
+# how it looks, because that set is built for warning lights rather than for a figure.
+# Nearly every edge in a drawing is hydrophobic, so that one colour is most of the ink
+# on the page: at IBM's grass green and beside a hot magenta the whole thing read like
+# a highlighter. What is here now says the same things in a quieter register.
 #
-# Chains keep the first of DynaPIN's chain colours untouched. The second, its #FFB000
-# gold, is deepened to #D18A00 -- at full brightness it is too light to read as a
-# filled mark against white, which matters more for a small disc than for the wide
-# areas DynaPIN uses it on.
+# Hydrophobic takes a deep teal, the calm colour the drawing is mostly made of. Ionic
+# is rare and worth noticing, so it keeps a warm red. Hydrogen bonds take the violet,
+# which nothing else is near. The chains are a blue and an amber -- the oldest legible
+# pair there is for two things that face each other -- and a third chain, if there is
+# one, takes a deep raspberry.
 #
-# The interaction types then take the hues the chains leave free. Two of them are
-# DynaPIN's own, its purple and its magenta. The third is a green rather than
-# DynaPIN's orange: with most of a drawing's edges being hydrophobic, an orange that
-# close to the gold of a chain made the right-hand column look like it was wired to
-# itself. Green is the one hue nothing else in the picture is using. The exception is
-# a third chain, which is teal -- near enough to the green to be worth knowing about,
-# though it only arises for a complex of three chains or more, and a node is a filled
-# disc with a label while an edge is a line.
+# Quieter does not mean greyer. Desaturating these was tried first and fails the
+# method outright: muted greens and teals drop under the chroma floor and collapse to
+# the same colour under deuteranopia. The calm comes from the choice of hue and from
+# lightness, with chroma left where it has to be.
 #
-# Each trio was validated on its own for colour-vision deficiency and for contrast
-# against white, and neither is ever the only thing carrying its meaning: every node
-# is labelled with its residue, and every edge keeps its dash pattern. Persistence is
-# stroke width and opacity.
+# Each trio was validated on its own against a white surface, all pairs: the types at
+# worst deltaE 10.8 under deuteranopia with every one over 3:1 contrast, the chains at
+# worst 20.9, with the amber just under 3:1. The one pair the two trios share a page
+# with -- a blue node against a teal edge -- is closer than either trio's own worst,
+# and is carried by the thing the method asks for in exchange: a node is a filled disc
+# with its residue written beside it, an edge is a thin line with a dash pattern of its
+# own. Neither chain nor interaction type is ever colour alone. Persistence is stroke
+# width and opacity.
 _TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -569,28 +609,30 @@ var DATA = __DATA__;
 
 var SVG_NS = "http://www.w3.org/2000/svg";
 
-/* Chains, as DynaPIN colours them. Worst all-pairs deltaE 13.2 under protanopia; the
-   gold sits just under 3:1 against white, which the residue label beside every node
+/* Chains: blue, amber, raspberry. Worst all-pairs deltaE 20.9 under deuteranopia; the
+   amber sits just under 3:1 against white, which the residue label beside every node
    covers. Chains past the third fall back to grey rather than inventing a hue. */
-var CHAIN_COLOURS = ["#648FFF", "#D18A00", "#008A7B"];
+var CHAIN_COLOURS = ["#257de0", "#E08A1E", "#A8185B"];
 var CHAIN_FALLBACK = "#8A8F98";
 
 /* Interaction type, by name rather than by position, so that a run with no ionic
    contacts does not hand the ionic colour to something else. Checked as a trio:
-   worst all-pairs deltaE 9.8 under deuteranopia, every one of them over 3:1
+   worst all-pairs deltaE 10.8 under deuteranopia, every one of them over 3:1
    against white. The dash pattern repeats the same distinction, so type survives being
    printed in grey. */
 var TYPE_COLOURS = {
-  hbond: "#785EF0",
-  hydrophobic: "#1A7F37",
-  ionic: "#DC267F"
+  hbond: "#7048E8",
+  hydrophobic: "#0E9488",
+  ionic: "#E0484F"
 };
 var TYPE_DASHES = {
   hbond: "",
   hydrophobic: "2 4",
   ionic: "7 4"
 };
-var SPARE_COLOURS = ["#332288", "#009E73", "#B07AA1"];
+/* Only reached if interfacea ever grows a fourth interaction type. Validated as its
+   own trio, and kept off the six hues above. */
+var SPARE_COLOURS = ["#2F7D32", "#B5349B", "#1F77C8"];
 var SPARE_DASHES = ["10 3 2 3", "1 3", "5 2 1 2"];
 
 var TYPE_NAMES = {

@@ -240,9 +240,40 @@ def test_writing_to_a_file_writes_what_it_returns(tmp_path):
     assert returned.startswith("<!DOCTYPE html>")
 
 
-def test_notebooks_get_the_same_page():
+def test_notebooks_get_the_page_in_an_iframe():
     network = sample_network()
-    assert network._repr_html_() == network.to_html()
+    inline = network._repr_html_()
+
+    # Not the raw document: the page styles `body` and `*`, and a notebook never
+    # runs a <script> it was handed as innerHTML.
+    assert inline.startswith("<iframe ")
+    assert "<!DOCTYPE" not in inline
+    assert "srcdoc=" in inline
+    assert "sandbox=" in inline
+
+    # The whole page is in there, escaped.
+    page = network.to_html()
+    assert page.replace("&", "&amp;").replace("<", "&lt;") \
+               .replace(">", "&gt;").replace('"', "&quot;") in inline
+
+
+def test_the_notebook_frame_grows_with_a_tall_network():
+    short = InteractionNetwork.from_table(table(
+        ("hydrophobic", "A/ALA/1", "B/LEU/9", "CB", "CD1"),
+    ))
+    tall = InteractionNetwork.from_table(table(*[
+        ("hydrophobic", "A/ALA/%d" % i, "B/LEU/%d" % (100 + i), "CB", "CD1")
+        for i in range(1, 61)
+    ]))
+
+    def frame_height(network):
+        # The style attribute, not the page inside srcdoc, which has heights of
+        # its own.
+        match = re.search(r"max-width: \d+px; height: (\d+)px",
+                          network._repr_html_())
+        return int(match.group(1))
+
+    assert frame_height(tall) > frame_height(short)
 
 
 def test_no_tables_is_an_error():
