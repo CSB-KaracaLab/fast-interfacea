@@ -150,6 +150,64 @@ DynaPIN's `int_pairwise_trajectory.csv` -- do the same for a trajectory, with
 persistence on every edge. Nothing to install and nothing to sign into; the first
 cell takes two or three minutes because the k-d tree extension is compiled there.
 
+## Comparing two networks
+
+Wild type against mutant, predicted against experimental, one ensemble against
+another: the question is which contacts moved, and these graphs are *labelled*, so it
+is set algebra on edges rather than graph matching.
+
+```python
+change = wild.compare(mutant, labels=("wild type", "R273H"))
+print(change.summary())
+change.edges        # one row per contact, biggest change first
+change.residues     # one row per residue, with its weighted degree
+change.to_html("difference.html")
+```
+
+`edges` gives the persistence on each side, the difference, and whether the contact
+was gained, lost or kept. `residues` gives each residue's degree and its *weighted*
+degree -- the sum of the persistences it carries, which is how much of the interface
+it actually holds -- and how that changed. The page draws the difference: blue for
+contacts that strengthened, red for ones that weakened, solid when they appeared or
+disappeared outright, grey hairlines for the backbone that did not move, and
+thickness for the size of the change.
+
+**A Jaccard on its own means nothing.** Two things move an interface network with no
+biology behind them, and both are larger than people expect.
+
+*Cutoffs.* On 1YCR, moving only the hydrophobic cutoff by 0.2 Å takes the interface
+from 19 contacts to 30 — a Jaccard of 0.79 to 0.80 against itself, with the structure
+untouched. That one cannot be read off a finished graph; run the analysis again at a
+slightly different cutoff and see what your own system does.
+
+*Sampling.* A trajectory does not score 1.0 against itself either. `split_half_floor`
+splits the frames in half at random, many times over, and compares the halves:
+
+```python
+from interfacea.compare import split_half_floor
+
+floor = split_half_floor(wild, replicates=40)
+print(change.summary(floor=floor))
+```
+
+Whatever it reports is what "nothing happened" looks like for that run. Report the
+comparison against it, never on its own.
+
+Two traps are caught rather than reported as findings. **Residue numbering** is
+whatever was in the file: the same complex prepared two ways can come out numbered
+two ways, and then every contact reads as changed — `compare` refuses, per chain,
+when a chain shares no residue number with its counterpart and the evidence says
+renumbering rather than a moving interface. **Chain identifiers** can be swapped by a
+docking or prediction run, and in a homodimer they were arbitrary to begin with;
+`chain_map="auto"` tries every assignment and keeps the one that fits. A mutation is
+neither: matching is on chain and number by default, so one mutated residue is one
+residue that changed rather than one lost and one gained, and the tables mark it.
+
+One number is also not the point. In a run where a contact fell from 90% of the
+frames to 20% and nothing appeared or vanished, the plain Jaccard is 1.00 — the
+contact *set* is identical — while the weighted Jaccard is 0.85 and the edge table
+puts that contact at the top. Read the tables.
+
 ## Installing
 
 A C compiler is needed, for the k-d tree extension — the same requirement upstream

@@ -42,6 +42,10 @@ or read DynaPIN's own per-frame output, which is the same thing on disk:
 
     InteractionNetwork.from_csv("int_pairwise_trajectory.csv").to_html("network.html")
 
+Two of these can be compared -- which contacts a mutant gained or lost, and how far
+the rest moved -- with `interfacea.compare`, which draws its answer through this same
+page.
+
 The page is a single self-contained file: no CDN, no network access, no JavaScript
 library. It opens in a browser, and `_repr_html_` puts it inline in a notebook or in
 Colab.
@@ -115,10 +119,21 @@ class InteractionNetwork(object):
         name (str): what to call it on the page.
     """
 
-    def __init__(self, graph, frames=1, name=None):
+    def __init__(self, graph, frames=1, name=None, per_frame=None,
+                 vocabulary=None, type_style=None):
         self.graph = graph
         self.frames = max(1, int(frames))
         self.name = name or "Interaction network"
+        # The frames themselves, kept so that the network can be resampled later --
+        # `interfacea.compare.split_half_floor` needs to rebuild it from half of
+        # them, and the graph has already averaged them away. None for a network
+        # built before this existed, or handed a graph directly.
+        self.per_frame = per_frame
+        # Overrides for the page's wording and for how interaction types are
+        # coloured and named. Left alone for an ordinary network; the difference
+        # network uses them to say "change" where this one says "persistence".
+        self.vocabulary = vocabulary
+        self.type_style = type_style
 
     # ------------------------------------------------------------------ builders
 
@@ -146,7 +161,8 @@ class InteractionNetwork(object):
             raise InteractionNetworkError("no tables to build a network from")
 
         contacts = [cls._contacts_in_frame(frame, interchain_only) for frame in frames]
-        return cls(cls._build_graph(contacts), frames=len(frames), name=name)
+        return cls(cls._build_graph(contacts), frames=len(frames), name=name,
+                   per_frame=contacts)
 
     @classmethod
     def from_csv(cls, path, name=None, interchain_only=False, frame_column="Frame"):
@@ -339,6 +355,19 @@ class InteractionNetwork(object):
 
     # ----------------------------------------------------------------- rendering
 
+    def compare(self, other, labels=("A", "B"), match_on="position",
+                chain_map=None):
+        """What changed between this network and another one.
+
+        See `interfacea.compare.NetworkComparison`. Imported here rather than at the
+        top of the file, because that module imports this one.
+        """
+
+        from .compare import NetworkComparison
+
+        return NetworkComparison(self, other, labels=labels, match_on=match_on,
+                                 chain_map=chain_map)
+
     def to_graph(self):
         """The networkx graph, for anyone who would rather do their own thing."""
 
@@ -442,6 +471,9 @@ class InteractionNetwork(object):
                 "types": data["types"],
                 "persistence": {t: round(v, 4)
                                 for t, v in sorted(data["persistence"].items())},
+                # Only the difference network sets one: a line of its own for the
+                # tooltip, where a bare percentage would not say enough.
+                "note": data.get("note", ""),
             })
         # Thin edges first, so a persistent contact is never hidden under a rare one.
         edges.sort(key=lambda e: e["weight"])
@@ -457,6 +489,8 @@ class InteractionNetwork(object):
             "width": width,
             "height": height,
             "layout": used,
+            "vocabulary": self.vocabulary or {},
+            "typeStyle": self.type_style or {},
         }
 
     def _render(self, layout, width, height, min_persistence):
@@ -585,7 +619,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
   <div class="controls">
     <div class="group" id="typeToggles"></div>
     <div class="group">
-      <label for="slider">Minimum persistence</label>
+      <label for="slider" id="sliderLabel">Minimum persistence</label>
       <input type="range" id="slider" min="0" max="100" step="1" value="0">
       <span class="count" id="sliderValue">0%</span>
     </div>
@@ -606,6 +640,11 @@ _TEMPLATE = r"""<!DOCTYPE html>
 <script>
 "use strict";
 var DATA = __DATA__;
+/* Wording and type styling the builder wanted changed. Everything below asks these
+   first and falls back to what an ordinary persistence network says, so one page
+   serves both it and the difference network without either knowing about the other. */
+var VOCAB = DATA.vocabulary || {};
+var STYLE = DATA.typeStyle || {};
 
 var SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -642,6 +681,10 @@ var TYPE_NAMES = {
 };
 
 function colourOf(chain) {
+  /* A figure where the edges are the subject says so by spending no colour on the
+     nodes: the difference network sets this, and chain identity is carried by the
+     column a node sits in and by the label beside it. */
+  if (VOCAB.nodeColour) { return VOCAB.nodeColour; }
   var index = DATA.chains.indexOf(chain);
   return index >= 0 && index < CHAIN_COLOURS.length
     ? CHAIN_COLOURS[index] : CHAIN_FALLBACK;
@@ -653,16 +696,21 @@ function spareIndex(type) {
   return unknown.indexOf(type);
 }
 function dashOf(type) {
+  if (STYLE[type] && STYLE[type].dash !== undefined) { return STYLE[type].dash; }
   if (TYPE_DASHES[type] !== undefined) { return TYPE_DASHES[type]; }
   var index = spareIndex(type);
   return SPARE_DASHES[(index < 0 ? 0 : index) % SPARE_DASHES.length];
 }
 function colourOfType(type) {
+  if (STYLE[type] && STYLE[type].colour) { return STYLE[type].colour; }
   if (TYPE_COLOURS[type]) { return TYPE_COLOURS[type]; }
   var index = spareIndex(type);
   return SPARE_COLOURS[(index < 0 ? 0 : index) % SPARE_COLOURS.length];
 }
-function nameOf(type) { return TYPE_NAMES[type] || type; }
+function nameOf(type) {
+  if (STYLE[type] && STYLE[type].name) { return STYLE[type].name; }
+  return TYPE_NAMES[type] || type;
+}
 function percent(value) { return Math.round(value * 100) + "%"; }
 
 function el(tag, attrs) {
@@ -821,7 +869,8 @@ function partnersOf(id) {
     var other = item.a === id ? item.b : (item.b === id ? item.a : null);
     if (other === null) { return; }
     rows.push({label: byId[other].label + " (" + byId[other].chain + ")",
-               type: item.type, strength: item.strength});
+               type: item.type, strength: item.strength,
+               note: item.edge.note || ""});
   });
   rows.sort(function (p, q) { return q.strength - p.strength; });
   return rows;
@@ -830,14 +879,17 @@ function partnersOf(id) {
 function showTip(event, node) {
   var rows = partnersOf(node.id);
   var html = "<b>" + node.resname + " " + node.resid + "</b> · chain " + node.chain;
-  if (DATA.frames > 1) {
-    html += "<br><span class='row'>over " + DATA.frames + " frames</span>";
+  var scope = VOCAB.scope ||
+    (DATA.frames > 1 ? "over " + DATA.frames + " frames" : "");
+  if (scope) {
+    html += "<br><span class='row'>" + scope + "</span>";
   }
   if (rows.length) {
     html += "<br><span class='row'>";
     rows.slice(0, 8).forEach(function (row) {
       html += "<br>" + row.label + " — " + nameOf(row.type);
-      if (DATA.frames > 1) { html += " " + percent(row.strength); }
+      if (row.note) { html += ": " + row.note; }
+      else if (DATA.frames > 1) { html += " " + percent(row.strength); }
     });
     if (rows.length > 8) { html += "<br>… and " + (rows.length - 8) + " more"; }
     html += "</span>";
@@ -938,9 +990,10 @@ document.getElementById("reset").addEventListener("click", function () {
 
 document.getElementById("title").textContent = DATA.name;
 document.getElementById("subtitle").textContent =
-  DATA.nodes.length + " residues, " + DATA.edges.length + " contacts across " +
-  DATA.chains.length + " chain" + (DATA.chains.length === 1 ? "" : "s") +
-  (DATA.frames > 1 ? ", over " + DATA.frames + " frames" : ", single structure") +
+  (VOCAB.subtitle ||
+    DATA.nodes.length + " residues, " + DATA.edges.length + " contacts across " +
+    DATA.chains.length + " chain" + (DATA.chains.length === 1 ? "" : "s") +
+    (DATA.frames > 1 ? ", over " + DATA.frames + " frames" : ", single structure")) +
   " · " + DATA.layout + " layout";
 
 var toggles = document.getElementById("typeToggles");
@@ -968,8 +1021,12 @@ var slider = document.getElementById("slider");
 var sliderValue = document.getElementById("sliderValue");
 slider.value = Math.round(threshold * 100);
 sliderValue.textContent = slider.value + "%";
-slider.disabled = DATA.frames <= 1;
-if (DATA.frames <= 1) {
+if (VOCAB.sliderLabel) {
+  document.getElementById("sliderLabel").textContent = VOCAB.sliderLabel;
+}
+var sliderLives = VOCAB.slider === undefined ? DATA.frames > 1 : !!VOCAB.slider;
+slider.disabled = !sliderLives;
+if (!sliderLives) {
   slider.title = "a single structure has nothing to average over";
 }
 slider.addEventListener("input", function () {
@@ -986,13 +1043,17 @@ document.getElementById("hint").textContent =
     : "drag to pan · Ctrl + scroll to zoom";
 
 var legend = document.getElementById("legend");
-DATA.chains.forEach(function (chain) {
-  var item = document.createElement("span");
-  item.className = "item";
-  item.innerHTML = "<span class='swatch' style='background:" + colourOf(chain) +
-                   "'></span>chain " + chain;
-  legend.appendChild(item);
-});
+/* Skipped when every node is the same colour: two identical swatches labelled with
+   two different chains say less than nothing. The columns and the labels carry it. */
+if (!VOCAB.nodeColour) {
+  DATA.chains.forEach(function (chain) {
+    var item = document.createElement("span");
+    item.className = "item";
+    item.innerHTML = "<span class='swatch' style='background:" + colourOf(chain) +
+                     "'></span>chain " + chain;
+    legend.appendChild(item);
+  });
+}
 DATA.types.forEach(function (type) {
   var item = document.createElement("span");
   item.className = "item";
@@ -1006,10 +1067,12 @@ DATA.types.forEach(function (type) {
   item.appendChild(document.createTextNode(nameOf(type)));
   legend.appendChild(item);
 });
-if (DATA.frames > 1) {
+var strengthNote = VOCAB.strengthNote ||
+  (DATA.frames > 1 ? "thicker line = present in more frames" : "");
+if (strengthNote) {
   var note = document.createElement("span");
   note.className = "item";
-  note.textContent = "thicker line = present in more frames";
+  note.textContent = strengthNote;
   legend.appendChild(note);
 }
 

@@ -40,7 +40,15 @@ distribution carries over that copy are stated here:
       New, and additive only: turns an interaction table, or one table per frame of
       a trajectory, into a networkx graph and a self-contained interactive HTML
       page. Nothing else imports it and no analysis calls it, so it cannot affect
-      what the library computes.
+      what the library computes. The page template takes optional wording and
+      type-styling overrides, which compare.py uses to draw a difference network
+      through the same code.
+
+  * interfacea/compare.py
+      New, and additive only: compares two networks built by network.py -- which
+      contacts were gained, lost or kept, how far each moved, and what the same
+      trajectory scores against itself. It reads finished graphs and calls no
+      analysis, so it cannot affect what the library computes.
 
   * tests/
       New: an equivalence suite against reference output from the unmodified copy,
